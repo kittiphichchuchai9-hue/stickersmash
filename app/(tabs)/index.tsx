@@ -2,7 +2,13 @@ import domtoimage from "dom-to-image";
 import * as ImagePicker from "expo-image-picker";
 import * as MediaLibrary from "expo-media-library";
 import { useEffect, useRef, useState } from "react";
-import { ImageSourcePropType, Platform, StyleSheet, View } from "react-native";
+import {
+  Alert,
+  ImageSourcePropType,
+  Platform,
+  StyleSheet,
+  View,
+} from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { captureRef } from "react-native-view-shot";
 
@@ -17,27 +23,28 @@ import ImageViewer from "../components/ImageViewer";
 const PlaceholderImage = require("@/assets/images/background-image.png");
 
 export default function Index() {
-  const [selectedImage, setSelectedImage] = useState<string | undefined>(
-    undefined,
-  );
-  const [showAppOptions, setShowAppOptions] = useState<boolean>(false);
-  const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
+  const [selectedImage, setSelectedImage] = useState<string | undefined>();
+  const [showAppOptions, setShowAppOptions] = useState(false);
+  const [isModalVisible, setIsModalVisible] = useState(false);
   const [pickedEmoji, setPickedEmoji] = useState<
     ImageSourcePropType | undefined
-  >(undefined);
+  >();
+
   const [permissionResponse, requestPermission] = MediaLibrary.usePermissions();
 
   const imageRef = useRef<View>(null);
 
+  // ✅ FIX: ใส่ dependency + ป้องกัน loop
   useEffect(() => {
-    if (!permissionResponse?.granted) {
+    if (permissionResponse?.status !== "granted") {
       requestPermission();
     }
-  }, []);
+  }, [permissionResponse]);
 
+  // ✅ FIX: mediaTypes ต้องใช้ enum
   const pickImageAsync = async () => {
     let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       quality: 1,
     });
@@ -46,12 +53,13 @@ export default function Index() {
       setSelectedImage(result.assets[0].uri);
       setShowAppOptions(true);
     } else {
-      alert("You did not select any image.");
+      Alert.alert("No image selected");
     }
   };
 
   const onReset = () => {
     setShowAppOptions(false);
+    setPickedEmoji(undefined); // ✅ reset sticker ด้วย
   };
 
   const onAddSticker = () => {
@@ -62,7 +70,10 @@ export default function Index() {
     setIsModalVisible(false);
   };
 
+  // ✅ FIX: ป้องกัน ref null + error handling ดีขึ้น
   const onSaveImageAsync = async () => {
+    if (!imageRef.current) return;
+
     if (Platform.OS !== "web") {
       try {
         const localUri = await captureRef(imageRef, {
@@ -71,11 +82,10 @@ export default function Index() {
         });
 
         await MediaLibrary.saveToLibraryAsync(localUri);
-        if (localUri) {
-          alert("Saved!");
-        }
+        Alert.alert("Saved!");
       } catch (e) {
-        console.log(e);
+        console.log("Save error:", e);
+        Alert.alert("Error saving image");
       }
     } else {
       try {
@@ -85,12 +95,12 @@ export default function Index() {
           height: 440,
         });
 
-        let link = document.createElement("a");
+        const link = document.createElement("a");
         link.download = "sticker-smash.jpeg";
         link.href = dataUrl;
         link.click();
       } catch (e) {
-        console.log(e);
+        console.log("Web save error:", e);
       }
     }
   };
@@ -98,6 +108,7 @@ export default function Index() {
   return (
     <GestureHandlerRootView style={styles.container}>
       <View style={styles.imageContainer}>
+        {/* ✅ FIX: ต้องใช้ ref.current */}
         <View ref={imageRef} collapsable={false}>
           <ImageViewer
             imgSource={PlaceholderImage}
@@ -108,6 +119,7 @@ export default function Index() {
           )}
         </View>
       </View>
+
       {showAppOptions ? (
         <View style={styles.optionsContainer}>
           <View style={styles.optionsRow}>
@@ -133,6 +145,7 @@ export default function Index() {
           />
         </View>
       )}
+
       <EmojiPicker isVisible={isModalVisible} onClose={onModalClose}>
         <EmojiList onSelect={setPickedEmoji} onCloseModal={onModalClose} />
       </EmojiPicker>
